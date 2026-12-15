@@ -77,6 +77,27 @@ uv run pytest tests/test_boundaries.py
 - **Storage Split:** Keep durable RGB crops in `data/anchors/<cam>/refs/`, rebuildable `float16` caches in `data/anchors/<cam>/cache/`, and live metadata only in `data/state/runtime_state.sqlite`.
 - **Code Style:** Keep frozen `ARCHITECTURE.md` contract names verbatim. Write all internal names, docstrings, comments, and logs in ASD-STE100 Simplified Technical English.
 
+## Running Frontrow
+
+Start the multi-core orchestrator (2 workers on 2 cores):
+
+```bash
+uv run python -m orchestrator --data-dir data --workers 2
+```
+
+Start the browser dashboard on `http://127.0.0.1:8000`:
+
+```bash
+uv run python -m user_interface --data-dir data --port 8000
+```
+
+Run the 2-camera Virtual Store HTTP simulator and ground-truth scorer:
+
+```bash
+uv run python scripts/virtual_store.py --cameras 2 --port 9000 --data-dir data
+uv run python scripts/score_virtual_store.py --data-dir data --ground-truth data/state/virtual_store_ground_truth.json
+```
+
 ## Implementation Status
 
 - **Stage 0 (Complete):** Monorepo bootstrap, `src/shared/` contracts, timing presets, SQLite WAL schema, and AST boundary tests.
@@ -84,4 +105,4 @@ uv run pytest tests/test_boundaries.py
 - **Stage 2 (Complete):** `src/stock_system/` pure-ONNX engine, `float16` anchor cache, time-based Stock FSM, worker loop, and slow-path `slot_proposer.py`.
 - **Stage 3 (Complete):** `src/orchestrator.py` multi-core `spawn` worker launcher with `maxsize=1` drop-oldest queues and signal shutdown.
 - **Stage 4 (Complete):** `src/user_interface/` FastAPI dashboard (`uv run python -m user_interface`) with Live Monitor, Event Feed, and Interactive Slot/ROI Editor.
-- **Stage 5 (Next):** 2-camera, 2-core Virtual Store E2E and soak test.
+- **Stage 5 (Complete):** 2-camera, 2-core Virtual Store HTTP simulator (`scripts/virtual_store.py`), scorer (`scripts/score_virtual_store.py`), and E2E test.

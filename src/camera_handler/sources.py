@@ -66,7 +66,7 @@ def create_shared_http_client(max_connections: int = 128) -> httpx.Client:
         max_connections=pool_limit,
         max_keepalive_connections=min(pool_limit, 64),
     )
-    return httpx.Client(limits=limits, follow_redirects=True)
+    return httpx.Client(limits=limits, follow_redirects=True, trust_env=False)
 
 
 class FrameSource(ABC):
