@@ -1,0 +1,84 @@
+# Frontrow
+
+Frontrow monitors retail shelf stock with camera ingestion, pure-ONNX inference, and a browser interface.
+
+This repository is a Python monorepo managed with `uv`. It follows the frozen contracts in [ARCHITECTURE.md](ARCHITECTURE.md) and the stage plan in [ROADMAP.md](ROADMAP.md).
+
+## Monorepo Layout
+
+```text
+frontrow/
+├── ARCHITECTURE.md          # Frozen schemas, enums, paths, and boundary rules
+├── ROADMAP.md               # Stage-by-stage plan and Definition of Done checks
+├── pyproject.toml           # uv dependencies and package configuration
+├── src/
+│   ├── shared/              # Frozen dataclasses, enums, timing presets, SQLite WAL schema (stdlib only)
+│   ├── camera_handler/      # Frame ingestion, camera health checks, and live frame output
+│   ├── stock_system/        # Pure-ONNX inference engine, anchor cache, and stock FSM
+│   ├── user_interface/      # FastAPI browser dashboard and slot editor (no ONNX or OpenCV)
+│   └── orchestrator.py      # Thin multi-core launcher for camera_handler and stock workers
+├── tests/                   # Import boundary tests and unit tests
+└── data/
+    ├── models/              # Pre-exported ONNX weights (read-only, gitignored)
+    ├── configs/cameras/     # Per-camera JSON configuration files
+    ├── anchors/             # Per-camera reference crops and float16 safetensors caches
+    ├── state/               # SQLite WAL runtime metadata (zero embedding blobs)
+    ├── events/              # Daily JSONL event logs
+    ├── snapshots/           # Transition evidence crops (7-day retention)
+    └── live/                # Latest camera preview frames for the browser UI
+```
+
+## Package Boundaries
+
+The automated AST test in `tests/test_boundaries.py` enforces these import rules:
+
+- `src/shared/` imports only `shared` and the Python standard library.
+- `src/camera_handler/` imports only `shared`, OpenCV, and HTTP/camera client libraries. It never imports `stock_system`, `user_interface`, or `onnxruntime`.
+- `src/stock_system/` runs the 1 Hz fast path on `onnxruntime`, OpenCV, NumPy, `safetensors`, and `sqlite3`. It never imports `camera_handler`, `user_interface`, or `torch`.
+- `src/stock_system/slot_proposer.py` is the only module that may import `torch`, `transformers`, or `sahi`, and it runs as an isolated CLI subprocess.
+- `src/user_interface/` imports only `shared`, `sqlite3`, and web libraries. It communicates with workers strictly through SQLite WAL (`camera_state`, `slot_state`, `commands`) and files under `data/`.
+
+## Setup
+
+Prerequisites:
+- Python 3.13 or newer
+- [`uv`](https://docs.astral.sh/uv/)
+
+Install the core fast-path and test dependencies:
+
+```bash
+uv sync
+```
+
+Install the optional slow-path dependencies for `slot_proposer.py` only when needed:
+
+```bash
+uv sync --extra slowpath
+```
+
+## Verification
+
+Run the full test suite, including package boundary checks:
+
+```bash
+uv run pytest -v
+```
+
+Run only the import boundary tests:
+
+```bash
+uv run pytest tests/test_boundaries.py
+```
+
+## Core Constraints
+
+- **Licensing:** Use only permissive licenses (MIT, Apache-2.0, BSD-3-Clause, and Meta's non-copyleft DINOv3 weights). Do not install AGPL or GPL packages.
+- **Cross-Platform Safety:** Use `multiprocessing.get_context("spawn")`, `pathlib.Path`, relative POSIX paths in JSON and SQLite, Windows-safe atomic `os.replace` retries, and `tzdata` for `zoneinfo.ZoneInfo`.
+- **Storage Split:** Keep durable RGB crops in `data/anchors/<cam>/refs/`, rebuildable `float16` caches in `data/anchors/<cam>/cache/`, and live metadata only in `data/state/runtime_state.sqlite`.
+- **Code Style:** Keep frozen `ARCHITECTURE.md` contract names verbatim. Write all internal names, docstrings, comments, and logs in ASD-STE100 Simplified Technical English.
+
+## Implementation Status
+
+- **Stage 0 (Complete):** Monorepo bootstrap, `src/shared/` contracts, timing presets, SQLite WAL schema, and AST boundary tests.
+- **Stage 1 (Next):** `src/camera_handler/` ingestion, camera health FSM, and atomic live preview writes.
+- **Stages 2–5 (Planned):** `src/stock_system/`, `src/orchestrator.py`, `src/user_interface/`, and Virtual Store E2E tests.
