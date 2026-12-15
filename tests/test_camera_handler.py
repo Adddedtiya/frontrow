@@ -20,7 +20,8 @@ from shared.contracts import (
 )
 from shared.db_schema import open_runtime_db
 
-SAMPLE_MP4 = Path(r"C:\Users\riset\Documents\Projects\shelf-quantity\sample\staffA_clean.mp4")
+FRONTROW_ROOT = Path(__file__).resolve().parents[1]
+SAMPLE_MP4 = FRONTROW_ROOT / "sample" / "staffA_clean.mp4"
 
 
 def _make_textured_frame(seed: int = 1, shift_x: int = 0) -> np.ndarray:

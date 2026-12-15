@@ -10,8 +10,7 @@ wheels/
 .venv/
 .pytest_cache/
 
-# Runtime data and model binaries
-data/models/*.onnx
+# Runtime outputs (ephemeral state, logs, and rebuildable caches)
 data/state/
 data/events/
 data/snapshots/

@@ -37,7 +37,7 @@ DINO_ONNX = FRONTROW_ROOT / "data" / "models" / "dinov3_vits16_fp32.onnx"
 SSDLITE_ONNX = FRONTROW_ROOT / "data" / "models" / "ssdlite320_person_fp32.onnx"
 DFINE_ONNX = FRONTROW_ROOT / "data" / "models" / "dfine_nano_640.onnx"
 
-SAMPLE_DIR = Path(r"C:\Users\riset\Documents\Projects\shelf-quantity\sample")
+SAMPLE_DIR = FRONTROW_ROOT / "sample"
 STAFF_A_MP4 = SAMPLE_DIR / "staffA_clean.mp4"
 STAFF_B_MP4 = SAMPLE_DIR / "staffB_occluded.mp4"
 SUPER_B_MP4 = SAMPLE_DIR / "superB_occluded_multistate.mp4"

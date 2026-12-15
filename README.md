@@ -18,8 +18,9 @@ frontrow/
 │   ├── user_interface/      # FastAPI browser dashboard and slot editor (no ONNX or OpenCV)
 │   └── orchestrator.py      # Thin multi-core launcher for camera_handler and stock workers
 ├── tests/                   # Import boundary tests and unit tests
+├── sample/                  # Sample shelf images and videos for tests (git-tracked)
 └── data/
-    ├── models/              # Pre-exported ONNX weights (read-only, gitignored)
+    ├── models/              # Pre-exported ONNX weights and basic_det/ (git-tracked)
     ├── configs/cameras/     # Per-camera JSON configuration files
     ├── anchors/             # Per-camera reference crops and float16 safetensors caches
     ├── state/               # SQLite WAL runtime metadata (zero embedding blobs)
@@ -106,9 +107,7 @@ Add one JSON configuration file per camera under `data/configs/cameras/<camera_i
 
 ### 3. Enable Slow-Path Slot Proposal (Optional)
 
-To use the **Propose Slots** button in the browser Slot & ROI Editor:
-1. Place the local DETR-SKU110K model directory at `data/models/basic_det/`.
-2. Install the optional slow-path dependencies:
+The local DETR-SKU110K weights are already included under `data/models/basic_det/`. To enable the **Propose Slots** button in the browser Slot & ROI Editor, install the optional slow-path dependencies:
 
 ```bash
 uv sync --extra slowpath
