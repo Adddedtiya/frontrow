@@ -80,5 +80,6 @@ uv run pytest tests/test_boundaries.py
 ## Implementation Status
 
 - **Stage 0 (Complete):** Monorepo bootstrap, `src/shared/` contracts, timing presets, SQLite WAL schema, and AST boundary tests.
-- **Stage 1 (Next):** `src/camera_handler/` ingestion, camera health FSM, and atomic live preview writes.
-- **Stages 2–5 (Planned):** `src/stock_system/`, `src/orchestrator.py`, `src/user_interface/`, and Virtual Store E2E tests.
+- **Stage 1 (Complete):** `src/camera_handler/` ingestion, camera health FSM, SQLite WAL `camera_state`, and atomic live preview writes.
+- **Stage 2 (Next):** `src/stock_system/` pure-ONNX engine, anchor cache, Stock FSM, worker loop, and slow-path `slot_proposer.py`.
+- **Stages 3–5 (Planned):** `src/orchestrator.py`, `src/user_interface/`, and Virtual Store E2E tests.
