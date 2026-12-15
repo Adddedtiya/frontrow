@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Frontrow — Shelf Stock Monitor</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --panel: #171f26;
+      --border: #2a3642;
+      --text: #e8eef4;
+      --muted: #8ea0b2;
+      --full: #2ecc71;
+      --reduced: #f39c12;
+      --none: #e74c3c;
+      --occluded: #3498db;
+      --needs_check: #b85cd6;
+      --unknown: #7f8c8d;
+      --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: var(--bg); color: var(--text); }
+    header { display: flex; align-items: center; gap: 12px; padding: 12px 18px; background: var(--panel); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+    header h1 { margin: 0; font-size: 18px; font-weight: 600; }
+    select, input, button { background: #10161c; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; font-size: 13px; }
+    button { cursor: pointer; }
+    button.primary { background: #0284c7; border-color: #0369a1; }
+    button.danger { background: #b91c1c; border-color: #991b1b; }
+    button.active { background: #1e3a5f; border-color: var(--accent); }
+    .badge { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; text-transform: uppercase; background: #26323f; }
+    .badge.active { background: #14532d; color: #86efac; }
+    .badge.lights_off, .badge.frozen, .badge.offline, .badge.camera_moved { background: #7f1d1d; color: #fecaca; }
+    .tabs { display: flex; gap: 6px; margin-left: auto; }
+    main { padding: 16px; display: grid; gap: 16px; }
+    .view { display: none; }
+    .view.active { display: grid; gap: 16px; }
+    .monitor-grid { grid-template-columns: 1fr 340px; align-items: start; }
+    .editor-grid { grid-template-columns: 1fr 340px; align-items: start; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+    .stage-wrap { position: relative; width: 100%; background: #000; border-radius: 6px; overflow: hidden; }
+    .stage-wrap img { display: block; width: 100%; height: auto; user-select: none; }
+    .stage-wrap svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+    .field { display: grid; gap: 4px; margin-bottom: 10px; }
+    .field label { font-size: 12px; color: var(--muted); }
+    .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
+    .compare img { width: 100%; border-radius: 4px; border: 1px solid var(--border); background: #000; min-height: 90px; object-fit: contain; }
+    .event-item { display: grid; grid-template-columns: 84px 1fr auto; gap: 10px; align-items: center; padding: 8px; border-bottom: 1px solid var(--border); }
+    .event-item img { width: 84px; height: 56px; object-fit: cover; border-radius: 4px; background: #000; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .handle { fill: #fff; stroke: #0284c7; stroke-width: 2; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Frontrow</h1>
+    <select id="cameraSelect"></select>
+    <span id="healthBadge" class="badge">init</span>
+    <button id="recalibrateBtn">Recalibrate</button>
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="monitor">Live Monitor</button>
+      <button class="tab-btn" data-tab="events">Alerts &amp; Feed</button>
+      <button class="tab-btn" data-tab="editor">Slot &amp; ROI Editor</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="view-monitor" class="view active monitor-grid">
+      <div class="card">
+        <div class="stage-wrap">
+          <img id="liveImg" alt="Live camera frame" />
+          <svg id="liveSvg"></svg>
+        </div>
+      </div>
+      <div class="card" id="slotDrawer">
+        <h3 style="margin-top:0">Slot Details</h3>
+        <p class="muted" id="drawerHint">Click any slot box on the live view to inspect Expected vs. Now.</p>
+        <div id="drawerBody" style="display:none">
+          <div><strong id="drawerTitle"></strong> <span id="drawerState" class="badge"></span></div>
+          <div class="muted" id="drawerSku"></div>
+          <div class="compare">
+            <div><div class="muted">Expected (refs)</div><img id="imgExpected" alt="Expected" /></div>
+            <div><div class="muted">Now (snapshot)</div><img id="imgNow" alt="Now" /></div>
+          </div>
+          <div class="muted" id="drawerMetrics"></div>
+          <div style="margin-top:12px">
+            <button id="reanchorBtn" class="primary" style="width:100%">Restocked / Re-Anchor</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-events" class="view">
+      <div class="card">
+        <div class="toolbar">
+          <label class="muted">Severity:</label>
+          <select id="severityFilter">
+            <option value="">All</option>
+            <option value="action">Action</option>
+            <option value="warn">Warn</option>
+            <option value="info">Info</option>
+          </select>
+          <button id="refreshEventsBtn">Refresh</button>
+        </div>
+        <div id="eventsList"></div>
+      </div>
+    </section>
+
+    <section id="view-editor" class="view editor-grid">
+      <div class="card">
+        <div class="toolbar">
+          <button id="modeSlotsBtn" class="active">Edit Slots</button>
+          <button id="modeRoiBtn">Edit ROI Polygon</button>
+          <button id="modeEmptyBtn">Edit Empty Sample</button>
+          <button id="proposeBtn">Propose Slots</button>
+          <button id="mergeBtn">Merge 2 Selected</button>
+          <button id="deleteBtn" class="danger">Delete Selected</button>
+          <button id="undoBtn">Undo</button>
+          <button id="redoBtn">Redo</button>
+          <button id="saveConfigBtn" class="primary">Save &amp; Apply</button>
+        </div>
+        <div class="muted" style="margin-bottom:8px">
+          Draw: drag empty space. Move: drag box. Resize: drag 8 handles. Multi-select: Shift+Click. Undo/Redo: Ctrl+Z / Ctrl+Y.
+        </div>
+        <div class="stage-wrap">
+          <img id="editorImg" alt="Reference shelf frame" />
+          <svg id="editorSvg"></svg>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0">Selected Slot</h3>
+        <div id="slotMetaForm">
+          <div class="field"><label>slot_id</label><input id="fSlotId" /></div>
+          <div class="field"><label>sku_id</label><input id="fSkuId" /></div>
+          <div class="field"><label>sku_name</label><input id="fSkuName" /></div>
+          <div class="field">
+            <label>facing_mode</label>
+            <select id="fFacingMode"><option value="3state">3state</option><option value="binary">binary</option></select>
+          </div>
+          <div class="field">
+            <label><input type="checkbox" id="fEnabled" /> enabled</label>
+          </div>
+        </div>
+        <hr style="border-color:var(--border)" />
+        <h3>Camera Settings</h3>
+        <div class="field">
+          <label>timing_preset</label>
+          <select id="fTimingPreset"><option value="quiet">quiet</option><option value="fast">fast</option></select>
+        </div>
+        <div class="field">
+          <label>person_detector_type</label>
+          <select id="fPersonDet"><option value="ssdlite320">ssdlite320</option><option value="dfine_nano">dfine_nano</option></select>
+        </div>
+        <div class="field"><label>open_hhmm</label><input id="fOpenHhmm" /></div>
+        <div class="field"><label>close_hhmm</label><input id="fCloseHhmm" /></div>
+        <div class="muted" id="editorStatus"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const STATE_COLORS = {
+      full: '#2ecc71', reduced: '#f39c12', none: '#e74c3c',
+      occluded: '#3498db', needs_check: '#b85cd6', unknown: '#7f8c8d'
+    };
+
+    let currentCameraId = null;
+    let liveData = null;
+    let selectedMonitorSlotId = null;
+    let editorConfig = null;
+    let editorMode = 'slots';
+    let selectedSlotIndices = [];
+    let undoStack = [];
+    let redoStack = [];
+    let dragOp = null;
+
+    function clone(obj) { return JSON.parse(JSON.stringify(obj)); }
+
+    function pushUndo() {
+      if (!editorConfig) return;
+      undoStack.push(clone(editorConfig));
+      if (undoStack.length > 50) undoStack.shift();
+      redoStack = [];
+    }
+
+    async function loadCameras() {
+      const res = await fetch('/api/cameras');
+      const data = await res.json();
+      const select = document.getElementById('cameraSelect');
+      select.innerHTML = '';
+      for (const cam of data.cameras) {
+        const opt = document.createElement('option');
+        opt.value = cam.camera_id;
+        opt.textContent = `${cam.camera_id} (${cam.aisle})`;
+        select.appendChild(opt);
+      }
+      if (!currentCameraId && data.cameras.length > 0) {
+        currentCameraId = data.cameras[0].camera_id;
+      }
+      if (currentCameraId) {
+        select.value = currentCameraId;
+        await refreshMonitor();
+        await loadEditorFromLive();
+      }
+    }
+
+    async function refreshMonitor() {
+      if (!currentCameraId) return;
+      const res = await fetch(`/api/cameras/${encodeURIComponent(currentCameraId)}/state`);
+      if (!res.ok) return;
+      liveData = await res.json();
+      const health = liveData.camera_state ? liveData.camera_state.health_state : 'init';
+      const badge = document.getElementById('healthBadge');
+      badge.textContent = health;
+      badge.className = `badge ${health}`;
+
+      const img = document.getElementById('liveImg');
+      img.src = `/data/live/${encodeURIComponent(currentCameraId)}.jpg?t=${Date.now()}`;
+      img.onerror = () => { img.src = `/data/anchors/${encodeURIComponent(currentCameraId)}/ref_frame.jpg`; };
+      renderLiveOverlay();
+      if (selectedMonitorSlotId) renderDrawer(selectedMonitorSlotId);
+    }
+
+    function renderLiveOverlay() {
+      const svg = document.getElementById('liveSvg');
+      if (!liveData) return;
+      const [w, h] = liveData.config.resolution;
+      svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+      const stateMap = {};
+      for (const row of liveData.slots) stateMap[row.slot_id] = row;
+
+      svg.innerHTML = '';
+      for (const slot of liveData.config.slots) {
+        if (!slot.enabled) continue;
+        const st = stateMap[slot.slot_id] || { state: 'unknown', last_changed_frac: 0 };
+        const color = STATE_COLORS[st.state] || STATE_COLORS.unknown;
+        const [x1, y1, x2, y2] = slot.xyxy;
+        const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        rect.setAttribute('x', x1); rect.setAttribute('y', y1);
+        rect.setAttribute('width', x2 - x1); rect.setAttribute('height', y2 - y1);
+        rect.setAttribute('fill', color + '33');
+        rect.setAttribute('stroke', color);
+        rect.setAttribute('stroke-width', slot.slot_id === selectedMonitorSlotId ? '4' : '2');
+        rect.style.cursor = 'pointer';
+        rect.addEventListener('click', () => { selectedMonitorSlotId = slot.slot_id; renderDrawer(slot.slot_id); renderLiveOverlay(); });
+        svg.appendChild(rect);
+
+        const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        label.setAttribute('x', x1 + 4); label.setAttribute('y', Math.max(16, y1 - 4));
+        label.setAttribute('fill', color); label.setAttribute('font-size', '14'); label.setAttribute('font-weight', '700');
+        label.textContent = `${slot.slot_id} ${st.state.toUpperCase()}`;
+        svg.appendChild(label);
+      }
+    }
+
+    function renderDrawer(slotId) {
+      if (!liveData) return;
+      const slot = liveData.config.slots.find(s => s.slot_id === slotId);
+      const row = liveData.slots.find(r => r.slot_id === slotId) || { state: 'unknown', last_changed_frac: 0, anchor_version: 1 };
+      if (!slot) return;
+      document.getElementById('drawerHint').style.display = 'none';
+      document.getElementById('drawerBody').style.display = 'block';
+      document.getElementById('drawerTitle').textContent = `${slot.slot_id} — ${slot.sku_name}`;
+      document.getElementById('drawerState').textContent = row.state;
+      document.getElementById('drawerSku').textContent = `SKU: ${slot.sku_id} | Mode: ${slot.facing_mode}`;
+      document.getElementById('imgExpected').src = `/data/anchors/${encodeURIComponent(currentCameraId)}/refs/${encodeURIComponent(slotId)}.jpg?t=${Date.now()}`;
+      const snap = liveData.latest_snapshots[slotId];
+      document.getElementById('imgNow').src = snap ? `/data/${snap}` : `/data/live/${encodeURIComponent(currentCameraId)}.jpg?t=${Date.now()}`;
+      document.getElementById('drawerMetrics').textContent =
+        `changed_frac: ${(row.last_changed_frac || 0).toFixed(3)} | anchor_version: ${row.anchor_version}`;
+    }
+
+    async function refreshEvents() {
+      const sev = document.getElementById('severityFilter').value;
+      const params = new URLSearchParams({ limit: '100' });
+      if (sev) params.set('severity', sev);
+      const res = await fetch(`/api/events?${params.toString()}`);
+      const data = await res.json();
+      const box = document.getElementById('eventsList');
+      box.innerHTML = '';
+      for (const ev of data.events) {
+        const div = document.createElement('div');
+        div.className = 'event-item';
+        const thumb = ev.evidence_crop ? `/data/${ev.evidence_crop}` : '';
+        div.innerHTML = `
+          <img src="${thumb}" alt="crop" />
+          <div>
+            <div><strong>${ev.camera_id} / ${ev.slot_id || '-'}</strong> ${ev.from_state || ''} &rarr; <span class="badge">${ev.to_state}</span></div>
+            <div class="muted">${ev.ts_utc} | severity: ${ev.severity} | alert: ${ev.alert_emitted}</div>
+          </div>
+          <button data-cam="${ev.camera_id}" data-slot="${ev.slot_id || ''}">Re-Anchor</button>
+        `;
+        div.querySelector('button').addEventListener('click', async () => {
+          if (!ev.slot_id) return;
+          await fetch(`/api/cameras/${encodeURIComponent(ev.camera_id)}/slots/${encodeURIComponent(ev.slot_id)}/reanchor`, { method: 'POST' });
+        });
+        box.appendChild(div);
+      }
+    }
+
+    async function loadEditorFromLive() {
+      if (!liveData) return;
+      editorConfig = clone(liveData.config);
+      undoStack = []; redoStack = []; selectedSlotIndices = [];
+      const img = document.getElementById('editorImg');
+      img.src = `/data/anchors/${encodeURIComponent(currentCameraId)}/ref_frame.jpg?t=${Date.now()}`;
+      img.onerror = () => { img.src = `/data/live/${encodeURIComponent(currentCameraId)}.jpg?t=${Date.now()}`; };
+      syncCameraForm();
+      syncSlotForm();
+      renderEditorSvg();
+    }
+
+    function syncCameraForm() {
+      if (!editorConfig) return;
+      document.getElementById('fTimingPreset').value = editorConfig.timing_preset;
+      document.getElementById('fPersonDet').value = editorConfig.detector.person_detector_type;
+      document.getElementById('fOpenHhmm').value = editorConfig.schedule.open_hhmm;
+      document.getElementById('fCloseHhmm').value = editorConfig.schedule.close_hhmm;
+    }
+
+    function syncSlotForm() {
+      const idx = selectedSlotIndices.length === 1 ? selectedSlotIndices[0] : -1;
+      const slot = idx >= 0 ? editorConfig.slots[idx] : null;
+      document.getElementById('fSlotId').value = slot ? slot.slot_id : '';
+      document.getElementById('fSkuId').value = slot ? slot.sku_id : '';
+      document.getElementById('fSkuName').value = slot ? slot.sku_name : '';
+      document.getElementById('fFacingMode').value = slot ? slot.facing_mode : '3state';
+      document.getElementById('fEnabled').checked = slot ? !!slot.enabled : false;
+    }
+
+    function svgPoint(svg, evt) {
+      const pt = svg.createSVGPoint();
+      pt.x = evt.clientX; pt.y = evt.clientY;
+      const ctm = svg.getScreenCTM().inverse();
+      const out = pt.matrixTransform(ctm);
+      return [Math.round(out.x), Math.round(out.y)];
+    }
+
+    function renderEditorSvg() {
+      const svg = document.getElementById('editorSvg');
+      if (!editorConfig) return;
+      const [w, h] = editorConfig.resolution;
+      svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+      svg.innerHTML = '';
+
+      // ROI polygon
+      const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+      poly.setAttribute('points', editorConfig.roi_polygon.map(p => p.join(',')).join(' '));
+      poly.setAttribute('fill', editorMode === 'roi' ? '#38bdf822' : 'none');
+      poly.setAttribute('stroke', '#38bdf8');
+      poly.setAttribute('stroke-width', '2');
+      poly.setAttribute('stroke-dasharray', '6 4');
+      svg.appendChild(poly);
+
+      // Empty shelf sample box
+      const [ex1, ey1, ex2, ey2] = editorConfig.empty_shelf_sample_xyxy;
+      const emptyRect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      emptyRect.setAttribute('x', ex1); emptyRect.setAttribute('y', ey1);
+      emptyRect.setAttribute('width', ex2 - ex1); emptyRect.setAttribute('height', ey2 - ey1);
+      emptyRect.setAttribute('fill', '#eab30822');
+      emptyRect.setAttribute('stroke', '#eab308');
+      emptyRect.setAttribute('stroke-width', editorMode === 'empty' ? '3' : '1.5');
+      if (editorMode === 'empty') {
+        emptyRect.style.cursor = 'move';
+        emptyRect.addEventListener('mousedown', (e) => {
+          e.stopPropagation(); pushUndo();
+          const [mx, my] = svgPoint(svg, e);
+          dragOp = { kind: 'move_empty', start: [mx, my], orig: [...editorConfig.empty_shelf_sample_xyxy] };
+        });
+      }
+      svg.appendChild(emptyRect);
+
+      // Slots
+      editorConfig.slots.forEach((slot, idx) => {
+        const [x1, y1, x2, y2] = slot.xyxy;
+        const isSel = selectedSlotIndices.includes(idx);
+        const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        rect.setAttribute('x', x1); rect.setAttribute('y', y1);
+        rect.setAttribute('width', x2 - x1); rect.setAttribute('height', y2 - y1);
+        rect.setAttribute('fill', isSel ? '#38bdf833' : '#2ecc7122');
+        rect.setAttribute('stroke', isSel ? '#38bdf8' : '#2ecc71');
+        rect.setAttribute('stroke-width', isSel ? '3' : '2');
+        if (editorMode === 'slots') {
+          rect.style.cursor = 'move';
+          rect.addEventListener('mousedown', (e) => {
+            e.stopPropagation();
+            if (e.shiftKey) {
+              if (selectedSlotIndices.includes(idx)) selectedSlotIndices = selectedSlotIndices.filter(i => i !== idx);
+              else selectedSlotIndices.push(idx);
+            } else {
+              selectedSlotIndices = [idx];
+              pushUndo();
+              const [mx, my] = svgPoint(svg, e);
+              dragOp = { kind: 'move_slot', idx, start: [mx, my], orig: [...slot.xyxy] };
+            }
+            syncSlotForm(); renderEditorSvg();
+          });
+        }
+        svg.appendChild(rect);
+
+        if (editorMode === 'slots' && isSel && selectedSlotIndices.length === 1) {
+          const cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
+          const handles = [
+            ['nw', x1, y1], ['n', cx, y1], ['ne', x2, y1], ['e', x2, cy],
+            ['se', x2, y2], ['s', cx, y2], ['sw', x1, y2], ['w', x1, cy],
+          ];
+          for (const [dir, hx, hy] of handles) {
+            const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+            c.setAttribute('cx', hx); c.setAttribute('cy', hy); c.setAttribute('r', '6');
+            c.setAttribute('class', 'handle');
+            c.addEventListener('mousedown', (e) => {
+              e.stopPropagation(); pushUndo();
+              dragOp = { kind: 'resize_slot', idx, dir, orig: [...slot.xyxy] };
+            });
+            svg.appendChild(c);
+          }
+        }
+      });
+
+      if (editorMode === 'roi') {
+        editorConfig.roi_polygon.forEach((pt, idx) => {
+          const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+          c.setAttribute('cx', pt[0]); c.setAttribute('cy', pt[1]); c.setAttribute('r', '7');
+          c.setAttribute('class', 'handle');
+          c.addEventListener('mousedown', (e) => {
+            e.stopPropagation(); pushUndo();
+            dragOp = { kind: 'move_roi', idx };
+          });
+          svg.appendChild(c);
+        });
+      }
+    }
+
+    const editorSvg = document.getElementById('editorSvg');
+    editorSvg.addEventListener('mousedown', (e) => {
+      if (!editorConfig || editorMode !== 'slots') return;
+      pushUndo();
+      const [x, y] = svgPoint(editorSvg, e);
+      const nextNum = editorConfig.slots.length + 1;
+      const newSlot = {
+        slot_id: `S${String(nextNum).padStart(2, '0')}`,
+        sku_id: `SKU_${String(nextNum).padStart(2, '0')}`,
+        sku_name: `Slot ${String(nextNum).padStart(2, '0')}`,
+        xyxy: [x, y, x + 2, y + 2],
+        facing_mode: '3state',
+        n_items_full: 1,
+        anchor_version: 1,
+        anchored_at: new Date().toISOString().slice(0, 19) + 'Z',
+        enabled: true
+      };
+      editorConfig.slots.push(newSlot);
+      const idx = editorConfig.slots.length - 1;
+      selectedSlotIndices = [idx];
+      dragOp = { kind: 'draw_slot', idx, anchor: [x, y] };
+      syncSlotForm(); renderEditorSvg();
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!dragOp || !editorConfig) return;
+      const [w, h] = editorConfig.resolution;
+      const [mx, my] = svgPoint(editorSvg, e);
+      const cx = Math.max(0, Math.min(w, mx));
+      const cy = Math.max(0, Math.min(h, my));
+      if (dragOp.kind === 'draw_slot') {
+        const [ax, ay] = dragOp.anchor;
+        editorConfig.slots[dragOp.idx].xyxy = [Math.min(ax, cx), Math.min(ay, cy), Math.max(ax, cx), Math.max(ay, cy)];
+      } else if (dragOp.kind === 'move_slot') {
+        const dx = cx - dragOp.start[0], dy = cy - dragOp.start[1];
+        const [x1, y1, x2, y2] = dragOp.orig;
+        editorConfig.slots[dragOp.idx].xyxy = [x1 + dx, y1 + dy, x2 + dx, y2 + dy];
+      } else if (dragOp.kind === 'resize_slot') {
+        let [x1, y1, x2, y2] = dragOp.orig;
+        if (dragOp.dir.includes('w')) x1 = Math.min(cx, x2 - 8);
+        if (dragOp.dir.includes('e')) x2 = Math.max(cx, x1 + 8);
+        if (dragOp.dir.includes('n')) y1 = Math.min(cy, y2 - 8);
+        if (dragOp.dir.includes('s')) y2 = Math.max(cy, y1 + 8);
+        editorConfig.slots[dragOp.idx].xyxy = [x1, y1, x2, y2];
+      } else if (dragOp.kind === 'move_roi') {
+        editorConfig.roi_polygon[dragOp.idx] = [cx, cy];
+      } else if (dragOp.kind === 'move_empty') {
+        const dx = cx - dragOp.start[0], dy = cy - dragOp.start[1];
+        const [x1, y1, x2, y2] = dragOp.orig;
+        editorConfig.empty_shelf_sample_xyxy = [x1 + dx, y1 + dy, x2 + dx, y2 + dy];
+      }
+      renderEditorSvg();
+    });
+
+    window.addEventListener('mouseup', () => { dragOp = null; });
+
+    function deleteSelected() {
+      if (!editorConfig || selectedSlotIndices.length === 0) return;
+      pushUndo();
+      const removeSet = new Set(selectedSlotIndices);
+      editorConfig.slots = editorConfig.slots.filter((_, i) => !removeSet.has(i));
+      selectedSlotIndices = [];
+      syncSlotForm(); renderEditorSvg();
+    }
+
+    function mergeSelected() {
+      if (!editorConfig || selectedSlotIndices.length !== 2) return;
+      pushUndo();
+      const [a, b] = selectedSlotIndices.sort((x, y) => x - y);
+      const sa = editorConfig.slots[a], sb = editorConfig.slots[b];
+      sa.xyxy = [
+        Math.min(sa.xyxy[0], sb.xyxy[0]),
+        Math.min(sa.xyxy[1], sb.xyxy[1]),
+        Math.max(sa.xyxy[2], sb.xyxy[2]),
+        Math.max(sa.xyxy[3], sb.xyxy[3]),
+      ];
+      editorConfig.slots.splice(b, 1);
+      selectedSlotIndices = [a];
+      syncSlotForm(); renderEditorSvg();
+    }
+
+    function doUndo() {
+      if (!undoStack.length) return;
+      redoStack.push(clone(editorConfig));
+      editorConfig = undoStack.pop();
+      selectedSlotIndices = [];
+      syncCameraForm(); syncSlotForm(); renderEditorSvg();
+    }
+
+    function doRedo() {
+      if (!redoStack.length) return;
+      undoStack.push(clone(editorConfig));
+      editorConfig = redoStack.pop();
+      selectedSlotIndices = [];
+      syncCameraForm(); syncSlotForm(); renderEditorSvg();
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+      if (e.key === 'Delete' || e.key === 'Backspace') deleteSelected();
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); doUndo(); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); doRedo(); }
+    });
+
+    // Metadata bindings
+    for (const id of ['fSlotId', 'fSkuId', 'fSkuName', 'fFacingMode', 'fEnabled']) {
+      document.getElementById(id).addEventListener('change', () => {
+        if (selectedSlotIndices.length !== 1) return;
+        pushUndo();
+        const s = editorConfig.slots[selectedSlotIndices[0]];
+        s.slot_id = document.getElementById('fSlotId').value;
+        s.sku_id = document.getElementById('fSkuId').value;
+        s.sku_name = document.getElementById('fSkuName').value;
+        s.facing_mode = document.getElementById('fFacingMode').value;
+        s.enabled = document.getElementById('fEnabled').checked;
+      });
+    }
+    for (const id of ['fTimingPreset', 'fPersonDet', 'fOpenHhmm', 'fCloseHhmm']) {
+      document.getElementById(id).addEventListener('change', () => {
+        if (!editorConfig) return;
+        pushUndo();
+        editorConfig.timing_preset = document.getElementById('fTimingPreset').value;
+        editorConfig.detector.person_detector_type = document.getElementById('fPersonDet').value;
+        editorConfig.schedule.open_hhmm = document.getElementById('fOpenHhmm').value;
+        editorConfig.schedule.close_hhmm = document.getElementById('fCloseHhmm').value;
+      });
+    }
+
+    // Buttons & Tabs
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById(`view-${btn.dataset.tab}`).classList.add('active');
+        if (btn.dataset.tab === 'events') refreshEvents();
+        if (btn.dataset.tab === 'editor') loadEditorFromLive();
+      });
+    });
+
+    document.getElementById('cameraSelect').addEventListener('change', async (e) => {
+      currentCameraId = e.target.value;
+      selectedMonitorSlotId = null;
+      await refreshMonitor();
+      await loadEditorFromLive();
+    });
+    document.getElementById('reanchorBtn').addEventListener('click', async () => {
+      if (!currentCameraId || !selectedMonitorSlotId) return;
+      await fetch(`/api/cameras/${encodeURIComponent(currentCameraId)}/slots/${encodeURIComponent(selectedMonitorSlotId)}/reanchor`, { method: 'POST' });
+    });
+    document.getElementById('recalibrateBtn').addEventListener('click', async () => {
+      if (!currentCameraId) return;
+      await fetch(`/api/cameras/${encodeURIComponent(currentCameraId)}/recalibrate`, { method: 'POST' });
+    });
+    document.getElementById('refreshEventsBtn').addEventListener('click', refreshEvents);
+    document.getElementById('severityFilter').addEventListener('change', refreshEvents);
+    document.getElementById('modeSlotsBtn').addEventListener('click', () => { editorMode = 'slots'; renderEditorSvg(); });
+    document.getElementById('modeRoiBtn').addEventListener('click', () => { editorMode = 'roi'; renderEditorSvg(); });
+    document.getElementById('modeEmptyBtn').addEventListener('click', () => { editorMode = 'empty'; renderEditorSvg(); });
+    document.getElementById('deleteBtn').addEventListener('click', deleteSelected);
+    document.getElementById('mergeBtn').addEventListener('click', mergeSelected);
+    document.getElementById('undoBtn').addEventListener('click', doUndo);
+    document.getElementById('redoBtn').addEventListener('click', doRedo);
+    document.getElementById('proposeBtn').addEventListener('click', async () => {
+      if (!currentCameraId) return;
+      document.getElementById('editorStatus').textContent = 'Running slot_proposer...';
+      const res = await fetch(`/api/cameras/${encodeURIComponent(currentCameraId)}/propose_slots`, { method: 'POST' });
+      if (res.ok) {
+        const out = await res.json();
+        pushUndo();
+        editorConfig.slots = out.slots || [];
+        selectedSlotIndices = [];
+        renderEditorSvg();
+        document.getElementById('editorStatus').textContent = `Proposed ${editorConfig.slots.length} slots.`;
+      } else {
+        document.getElementById('editorStatus').textContent = 'Propose failed.';
+      }
+    });
+    document.getElementById('saveConfigBtn').addEventListener('click', async () => {
+      if (!editorConfig) return;
+      const res = await fetch(`/api/cameras/${encodeURIComponent(editorConfig.camera_id)}/config`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(editorConfig),
+      });
+      document.getElementById('editorStatus').textContent = res.ok ? 'Saved and queued reload_config.' : 'Save failed.';
+    });
+
+    loadCameras();
+    setInterval(refreshMonitor, 1500);
+  </script>
+</body>
+</html>
