@@ -79,23 +79,39 @@ uv run pytest tests/test_boundaries.py
 
 ## Running Frontrow
 
-Start the multi-core orchestrator (2 workers on 2 cores):
+### 1. Run the 2-Camera Virtual Store Demo
+
+Start these three commands in separate terminals from the repository root:
 
 ```bash
+# Terminal 1: start the 2-camera Virtual Store HTTP JPEG feed and write configs
+uv run python scripts/virtual_store.py --cameras 2 --port 9000 --data-dir data
+
+# Terminal 2: start the 2-core orchestrator
 uv run python -m orchestrator --data-dir data --workers 2
-```
 
-Start the browser dashboard on `http://127.0.0.1:8000`:
-
-```bash
+# Terminal 3: start the browser dashboard and open http://127.0.0.1:8000
 uv run python -m user_interface --data-dir data --port 8000
 ```
 
-Run the 2-camera Virtual Store HTTP simulator and ground-truth scorer:
+Score emitted events against the Virtual Store ground truth:
 
 ```bash
-uv run python scripts/virtual_store.py --cameras 2 --port 9000 --data-dir data
 uv run python scripts/score_virtual_store.py --data-dir data --ground-truth data/state/virtual_store_ground_truth.json
+```
+
+### 2. Connect Real Store Cameras
+
+Add one JSON configuration file per camera under `data/configs/cameras/<camera_id>.json` (following the `CameraConfig` schema in [ARCHITECTURE.md](ARCHITECTURE.md)) with `source.type` set to `"http_jpeg"` or `"rtsp"`, then start `orchestrator` and `user_interface`.
+
+### 3. Enable Slow-Path Slot Proposal (Optional)
+
+To use the **Propose Slots** button in the browser Slot & ROI Editor:
+1. Place the local DETR-SKU110K model directory at `data/models/basic_det/`.
+2. Install the optional slow-path dependencies:
+
+```bash
+uv sync --extra slowpath
 ```
 
 ## Implementation Status
